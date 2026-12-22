@@ -1,0 +1,1332 @@
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SteamVolt Home 60 — Simulasi 3D Pembangkit Uap Rumah Tipe 60</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- Three.js & OrbitControls (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at 50% 40%, #070d1a 0%, #02040a 85%);
+            color: #e2e8f0;
+            user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        /* Container untuk Floating Labels 2D-to-3D */
+        #labels-container {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            overflow: hidden;
+        }
+        .label-3d {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            white-space: nowrap;
+        }
+        .label-3d:hover {
+            transform: translate(-50%, -108%) scale(1.06);
+        }
+        .label-3d.active-label {
+            border-color: rgba(52, 211, 153, 0.95) !important;
+            background: rgba(6, 78, 59, 0.85) !important;
+            box-shadow: 0 0 18px rgba(16, 185, 129, 0.7);
+            z-index: 15;
+        }
+        .glass-panel {
+            background: rgba(7, 12, 23, 0.8);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(52, 211, 153, 0.2);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+        }
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 9999px;
+        }
+        #temp-slider::-webkit-slider-runnable-track {
+            background: linear-gradient(90deg, #334155 0%, #f59e0b 55%, #ef4444 100%);
+        }
+        #rpm-slider::-webkit-slider-runnable-track {
+            background: linear-gradient(90deg, #1e293b 0%, #06b6d4 100%);
+        }
+        #flow-slider::-webkit-slider-runnable-track {
+            background: linear-gradient(90deg, #1e293b 0%, #10b981 100%);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -6px;
+            background-color: #34d399;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            border: 2px solid #02040a;
+            box-shadow: 0 0 10px rgba(52, 211, 153, 0.9);
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+        .focus-btn.active {
+            background: rgba(16, 185, 129, 0.26);
+            border-color: rgba(52, 211, 153, 0.85);
+            color: #6ee7b7;
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+        }
+        .overload-pulse {
+            animation: overloadBlink 0.65s ease-in-out infinite alternate;
+        }
+        @keyframes overloadBlink {
+            from { box-shadow: 0 0 10px rgba(239, 68, 68, 0.4); border-color: rgba(239, 68, 68, 0.6); }
+            to { box-shadow: 0 0 26px rgba(239, 68, 68, 0.95); border-color: rgba(248, 113, 113, 1); }
+        }
+        /* Scrollbar tipis */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(52, 211, 153, 0.35); border-radius: 99px; }
+    </style>
+</head>
+<body>
+
+    <!-- Fullscreen 3D Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- Projected 3D Labels Overlay -->
+    <div id="labels-container"></div>
+
+    <!-- Top Left: Brand Header & Action Controls -->
+    <header class="fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5 pointer-events-auto">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
+                <i data-lucide="zap" class="w-4 h-4 text-slate-950 stroke-[2.5]"></i>
+            </div>
+            <div>
+                <h1 class="font-extrabold text-sm sm:text-base tracking-tight text-white leading-none">
+                    Steam<span class="text-emerald-400">Volt</span> <span class="text-cyan-300 text-xs font-mono">Home 60</span>
+                </h1>
+                <p class="text-[10px] text-slate-400 mt-0.5">Alur Mesin Uap Linear → Rumah Tipe 60 (60 m²)</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 pointer-events-auto flex-wrap">
+            <button id="btn-tour" onclick="toggleAutoTour()" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/15 hover:border-amber-400/50 transition flex items-center gap-1.5">
+                <i id="tour-icon" data-lucide="compass" class="w-3.5 h-3.5"></i>
+                <span id="tour-label">Auto Tour (1→6)</span>
+            </button>
+            <button id="btn-cutaway" onclick="toggleCutaway()" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 hover:text-emerald-300 hover:border-emerald-400/50 transition flex items-center gap-1.5">
+                <i data-lucide="eye" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span id="cutaway-label">Transparan</span>
+            </button>
+            <button id="btn-labels" onclick="toggleLabels()" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 hover:text-cyan-300 hover:border-cyan-400/50 transition flex items-center gap-1.5">
+                <i data-lucide="tag" class="w-3.5 h-3.5 text-cyan-400"></i>
+                <span id="labels-label">Label 3D</span>
+            </button>
+            <button id="btn-play" onclick="togglePlay()" class="glass-panel rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-200 hover:text-cyan-300 transition flex items-center gap-1" title="Play/Pause Simulasi">
+                <i id="play-icon" data-lucide="pause" class="w-3.5 h-3.5 text-cyan-400"></i>
+            </button>
+            <button onclick="focusComponent('overview')" class="glass-panel rounded-xl p-2 text-slate-300 hover:text-white transition" title="Reset Kamera">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Right Panel: Collapsible Dashboard Energi & Saklar Beban Rumah Tipe 60 -->
+    <aside id="right-panel" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 w-[305px] max-w-[calc(100vw-24px)]">
+        <!-- Toggle Header (Always visible) -->
+        <div id="dashboard-card" class="glass-panel rounded-2xl overflow-hidden transition-all">
+            <button onclick="toggleDashboard()" class="w-full px-3.5 py-2.5 flex items-center justify-between border-b border-slate-700/60 hover:bg-slate-800/40 transition">
+                <div class="flex items-center gap-1.5">
+                    <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+                    <h2 class="text-[11px] font-bold uppercase tracking-wider text-white">Dashboard Energi</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="system-status-badge" class="text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">NORMAL</span>
+                    <i id="dash-chevron" data-lucide="chevron-up" class="w-4 h-4 text-slate-400 transition-transform"></i>
+                </div>
+            </button>
+
+            <!-- Collapsible Content -->
+            <div id="dashboard-body" class="p-3.5 space-y-3 max-h-[calc(100vh-145px)] overflow-y-auto">
+                <!-- Banner Peringatan Overload / MCB Trip -->
+                <div id="overload-banner" class="hidden bg-red-500/20 border border-red-500/60 rounded-xl p-2.5 space-y-2 text-red-200 text-[10px] font-semibold">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-red-400 shrink-0"></i>
+                        <span>OVERLOAD / MCB TRIP! Arus distribusi diputus otomatis. Kurangi beban atau naikkan input mesin.</span>
+                    </div>
+                    <button onclick="resetMCB()" class="w-full py-1.5 rounded-lg bg-red-500 hover:bg-red-400 text-slate-950 font-bold text-[11px] transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="power" class="w-3.5 h-3.5"></i> Reset MCB
+                    </button>
+                </div>
+
+                <!-- Slider Input Mesin -->
+                <div class="space-y-2">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="temp-slider" class="text-[11px] font-medium text-slate-300 flex items-center gap-1">
+                                <i data-lucide="thermometer" class="w-3 h-3 text-amber-400"></i> Suhu Gas Buang
+                            </label>
+                            <span class="font-mono text-[11px] font-bold text-amber-400"><span id="val-temp">520</span>°C</span>
+                        </div>
+                        <input id="temp-slider" type="range" min="200" max="650" value="520" class="w-full" oninput="updateSimulator()">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="rpm-slider" class="text-[11px] font-medium text-slate-300 flex items-center gap-1">
+                                <i data-lucide="gauge" class="w-3 h-3 text-cyan-400"></i> Putaran Mesin
+                            </label>
+                            <span class="font-mono text-[11px] font-bold text-cyan-400"><span id="val-rpm">4500</span> RPM</span>
+                        </div>
+                        <input id="rpm-slider" type="range" min="1000" max="6000" step="100" value="4500" class="w-full" oninput="updateSimulator()">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="flow-slider" class="text-[11px] font-medium text-slate-300 flex items-center gap-1">
+                                <i data-lucide="wind" class="w-3 h-3 text-emerald-400"></i> Volume Aliran Asap
+                            </label>
+                            <span class="font-mono text-[11px] font-bold text-emerald-400"><span id="val-flow">85</span>%</span>
+                        </div>
+                        <input id="flow-slider" type="range" min="20" max="100" value="85" class="w-full" oninput="updateSimulator()">
+                    </div>
+                </div>
+
+                <!-- Metrik Real-Time -->
+                <div class="grid grid-cols-2 gap-1.5">
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[9px] text-slate-400">Total Daya Masuk</div>
+                        <div id="out-gen" class="text-sm font-bold font-mono text-emerald-400">0 W</div>
+                    </div>
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[9px] text-slate-400">Total Beban Rumah</div>
+                        <div id="out-load" class="text-sm font-bold font-mono text-amber-300">0 W</div>
+                    </div>
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[9px] text-slate-400">Surplus / Defisit</div>
+                        <div id="out-net" class="text-sm font-bold font-mono text-cyan-400">0 W</div>
+                    </div>
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-[9px] text-slate-400">Tegangan &amp; Arus</div>
+                        <div id="out-va" class="text-xs font-bold font-mono text-slate-200 mt-0.5">220V • 0.0A</div>
+                    </div>
+                </div>
+
+                <!-- Baterai & Estimasi Back-up -->
+                <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800">
+                    <div class="flex justify-between items-center text-[10px]">
+                        <span class="text-slate-300 font-semibold flex items-center gap-1">
+                            <i data-lucide="battery-charging" class="w-3.5 h-3.5 text-emerald-400"></i> Powerwall (5 kWh)
+                        </span>
+                        <span id="out-bat" class="font-mono font-bold text-emerald-400">80%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                        <div id="bat-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-300" style="width: 80%"></div>
+                    </div>
+                    <div class="flex justify-between items-center text-[9px] text-slate-400 mt-1.5">
+                        <span>Estimasi Daya Tahan Baterai:</span>
+                        <span id="out-backup" class="font-mono text-cyan-300 font-bold">0.0 Jam</span>
+                    </div>
+                </div>
+
+                <!-- Saklar 6 Beban Rumah Tipe 60 -->
+                <div class="pt-2 border-t border-slate-800/80">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Saklar Beban Rumah</span>
+                        <span class="text-[9px] font-mono text-slate-400">Maks 1.420W</span>
+                    </div>
+                    <div class="space-y-1.5 text-[11px]">
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-lights" checked onchange="updateSimulator()" class="accent-amber-400 rounded"> Lampu Rumah (6 Titik)</span>
+                            <span class="font-mono text-[10px] text-amber-300">120W</span>
+                        </label>
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-fridge" checked onchange="updateSimulator()" class="accent-cyan-400 rounded"> Kulkas 1 Pintu</span>
+                            <span class="font-mono text-[10px] text-cyan-300">150W</span>
+                        </label>
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-tv" checked onchange="updateSimulator()" class="accent-cyan-400 rounded"> TV LED &amp; WiFi</span>
+                            <span class="font-mono text-[10px] text-cyan-300">100W</span>
+                        </label>
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-ac" onchange="updateSimulator()" class="accent-sky-400 rounded"> AC ½ PK</span>
+                            <span class="font-mono text-[10px] text-sky-300">450W</span>
+                        </label>
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-rice" onchange="updateSimulator()" class="accent-orange-400 rounded"> Rice Cooker</span>
+                            <span class="font-mono text-[10px] text-orange-300">350W</span>
+                        </label>
+                        <label class="flex items-center justify-between bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer transition">
+                            <span class="flex items-center gap-2 text-slate-200"><input type="checkbox" id="chk-pump" onchange="updateSimulator()" class="accent-emerald-400 rounded"> Pompa Air</span>
+                            <span class="font-mono text-[10px] text-emerald-300">250W</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Legenda Warna Aliran -->
+                <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-1.5 text-[9.5px] text-slate-300">
+                    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500 shadow-[0_0_8px_#f97316]"></span>Gas Buang Panas</div>
+                    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-200 shadow-[0_0_8px_#bae6fd]"></span>Uap Bertekanan</div>
+                    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 shadow-[0_0_8px_#2563eb]"></span>Air Kondensasi</div>
+                    <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-yellow-300 shadow-[0_0_8px_#fde047]"></span>Arus Listrik Presisi</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Bottom Left: Floating Step Explanation Card -->
+    <div id="info-card" class="fixed bottom-16 left-3 sm:left-4 z-20 w-[calc(100vw-24px)] max-w-[355px] glass-panel rounded-2xl p-3.5 transition-all duration-300">
+        <div class="flex items-center justify-between gap-2 mb-1">
+            <span id="info-badge" class="text-[10px] font-mono uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded">TAMPILAN KESELURUHAN</span>
+        </div>
+        <h3 id="info-title" class="text-sm sm:text-base font-bold text-white">Peta Alur SteamVolt Home 60</h3>
+        <p id="info-desc" class="text-[11px] sm:text-xs text-slate-300 leading-relaxed mt-1">
+            Susunan linear 6 tahap dari kiri ke kanan. Klik angka pada <strong>Peta Alur Sistem</strong> di bawah atau klik <strong>Label 3D</strong> untuk menyorot komponen &amp; melihat arus listrik mengalir presisi ke lampu rumah.
+        </p>
+    </div>
+
+    <!-- Bottom Center: Interactive Stepper 'Peta Alur Sistem' (1 -> 6) -->
+    <nav class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-16px)]">
+        <div class="glass-panel rounded-2xl p-1 flex items-center gap-1 overflow-x-auto">
+            <button data-focus="overview" onclick="focusComponent('overview')" class="focus-btn active shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-slate-200 hover:bg-slate-800/70 transition">Overview</button>
+            <button data-focus="stage1" onclick="focusComponent('stage1')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-orange-200 hover:bg-slate-800/70 transition">1. Hisap Asap</button>
+            <span class="text-slate-600 text-[10px] shrink-0">→</span>
+            <button data-focus="stage2" onclick="focusComponent('stage2')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-amber-200 hover:bg-slate-800/70 transition">2. Boiler Uap</button>
+            <span class="text-slate-600 text-[10px] shrink-0">→</span>
+            <button data-focus="stage3" onclick="focusComponent('stage3')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-sky-200 hover:bg-slate-800/70 transition">3. Pipa Uap</button>
+            <span class="text-slate-600 text-[10px] shrink-0">→</span>
+            <button data-focus="stage4" onclick="focusComponent('stage4')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-blue-200 hover:bg-slate-800/70 transition">4. Turbin</button>
+            <span class="text-slate-600 text-[10px] shrink-0">→</span>
+            <button data-focus="stage5" onclick="focusComponent('stage5')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-emerald-200 hover:bg-slate-800/70 transition">5. Gen &amp; Bat</button>
+            <span class="text-slate-600 text-[10px] shrink-0">→</span>
+            <button data-focus="stage6" onclick="focusComponent('stage6')" class="focus-btn shrink-0 px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-yellow-200 hover:bg-slate-800/70 transition">6. Rumah 60m²</button>
+        </div>
+    </nav>
+
+    <script>
+        lucide.createIcons();
+
+        // Data Informasi & Kamera untuk 6 Tahap Linear
+        const componentInfo = {
+            overview: {
+                badge: "TAMPILAN KESELURUHAN",
+                title: "Peta Alur SteamVolt Home 60",
+                desc: "Susunan linear 6 tahap dari kiri ke kanan. Klik angka pada Peta Alur Sistem di bawah atau klik Label 3D untuk menyorot komponen & melihat arus listrik mengalir presisi ke lampu rumah.",
+                camPos: new THREE.Vector3(1.0, 10.5, 29.0),
+                target: new THREE.Vector3(1.0, 1.8, 0)
+            },
+            stage1: {
+                badge: "TAHAP 01 / 06 • EXHAUST INTAKE",
+                title: "1. Hisap Asap & Kipas Inducer",
+                desc: "Corong pengumpul (Merah/Oranye) menyedot gas buang panas kendaraan menggunakan kipas inducer dan mengalirkannya langsung ke dalam ruang pemanas Boiler.",
+                camPos: new THREE.Vector3(-17.2, 4.4, 7.6),
+                target: new THREE.Vector3(-14.2, 1.6, 0)
+            },
+            stage2: {
+                badge: "TAHAP 02 / 06 • BOILER & HEAT EXCHANGER",
+                title: "2. Boiler Koil Tembaga Ganda",
+                desc: "Panas asap memanaskan koil tembaga ganda berisi air hingga mendidih menjadi uap bertekanan. Gas buang yang sudah dingin keluar melalui cerobong atas.",
+                camPos: new THREE.Vector3(-9.2, 4.8, 8.2),
+                target: new THREE.Vector3(-9.2, 2.2, 0)
+            },
+            stage3: {
+                badge: "TAHAP 03 / 06 • MAIN STEAM PIPE",
+                title: "3. Pipa Uap Bertekanan & Manometer",
+                desc: "Uap putih/biru muda berkecepatan tinggi mengalir dari puncak boiler melewati katup merah (valve) dan manometer menuju nosel turbin.",
+                camPos: new THREE.Vector3(-5.6, 5.8, 7.2),
+                target: new THREE.Vector3(-5.8, 4.2, 0)
+            },
+            stage4: {
+                badge: "TAHAP 04 / 06 • TURBINE & CONDENSER",
+                title: "4. Turbin Multi-Stage & Kondensor",
+                desc: "Semburan uap memutar bilah turbin dengan kencang. Uap sisa turun ke kondensor di belakang, mengembun menjadi air (Biru Tua), lalu dipompa kembali ke boiler.",
+                camPos: new THREE.Vector3(-2.4, 4.8, 8.2),
+                target: new THREE.Vector3(-2.4, 2.0, -0.5)
+            },
+            stage5: {
+                badge: "TAHAP 05 / 06 • GENERATOR & POWERWALL",
+                title: "5. Generator AC/DC & Powerwall Baterai",
+                desc: "Poros turbin memutar kumparan generator. Listrik kuning-emas mengalir presisi lewat kabel ke Powerwall Lithium (5 kWh) lalu menuju Panel MCB Rumah.",
+                camPos: new THREE.Vector3(3.2, 4.6, 8.5),
+                target: new THREE.Vector3(3.2, 1.8, 0.2)
+            },
+            stage6: {
+                badge: "TAHAP 06 / 06 • BEBAN RUMAH TIPE 60",
+                title: "6. Miniatur Rumah Tipe 60 (60 m²)",
+                desc: "Arus listrik dari MCB mengalir tepat mengikuti kabel plafon & dinding ke 9 titik lampu terang hangat serta 5 beban rumah tangga. Coba matikan/nyalakan saklar di kanan!",
+                camPos: new THREE.Vector3(12.2, 8.2, 14.5),
+                target: new THREE.Vector3(11.6, 2.0, 0.2)
+            }
+        };
+
+        const stageOrder = ['stage1', 'stage2', 'stage3', 'stage4', 'stage5', 'stage6'];
+        let currentTemp = 520, currentRpm = 4500, currentFlow = 85;
+        let isPlaying = true, isCutaway = false, isAutoTour = false, showLabels = true;
+        let isDashboardOpen = true;
+        let tourTimer = null, tourIndex = 0;
+        let turbineSpeed = 0.16;
+        let isOverload = false, mcbTripped = false;
+        let blinkTime = 0, activeHighlight = null;
+        let cameraTransition = null;
+
+        // ==========================================
+        // HELPER: TEKSTUR RADIAL GLOW (HALO LAMPU)
+        // ==========================================
+        function createGlowTexture(innerColor, midColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+            grad.addColorStop(0, innerColor);
+            grad.addColorStop(0.28, midColor);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 128, 128);
+            return new THREE.CanvasTexture(canvas);
+        }
+        const warmGlowTex = createGlowTexture('rgba(255, 255, 220, 1)', 'rgba(255, 200, 75, 0.65)');
+        const coolGlowTex = createGlowTexture('rgba(220, 250, 255, 1)', 'rgba(56, 189, 248, 0.5)');
+
+        // ==========================================
+        // SCENE, CAMERA, RENDERER
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x03060f);
+        scene.fog = new THREE.FogExp2(0x03060f, 0.013);
+
+        const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 140);
+        camera.position.copy(componentInfo.overview.camPos);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.target.copy(componentInfo.overview.target);
+        controls.maxPolarAngle = Math.PI / 2 - 0.02;
+        controls.minDistance = 4;
+        controls.maxDistance = 48;
+
+        // Ambient redup malam/senja futuristik agar cahaya lampu rumah kontras & sangat hidup
+        scene.add(new THREE.AmbientLight(0x273549, 0.58));
+        const keyLight = new THREE.DirectionalLight(0xcbd5e1, 0.65);
+        keyLight.position.set(10, 24, 18);
+        keyLight.castShadow = true;
+        scene.add(keyLight);
+
+        const orangeLight = new THREE.PointLight(0xff5500, 2.2, 14);
+        orangeLight.position.set(-14.2, 2.0, 1.8);
+        scene.add(orangeLight);
+
+        const cyanLight = new THREE.PointLight(0x38bdf8, 1.3, 14);
+        cyanLight.position.set(-5.8, 4.5, 2.0);
+        scene.add(cyanLight);
+
+        const emeraldLight = new THREE.PointLight(0x10b981, 1.3, 14);
+        emeraldLight.position.set(3.2, 2.5, 2.5);
+        scene.add(emeraldLight);
+
+        // Floor & Industrial Grid
+        const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(130, 130),
+            new THREE.MeshStandardMaterial({ color: 0x04070e, roughness: 0.85, metalness: 0.25 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = -0.2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const gridHelper = new THREE.GridHelper(84, 84, 0x10b981, 0x1e293b);
+        gridHelper.position.y = -0.18;
+        gridHelper.material.opacity = 0.22;
+        gridHelper.material.transparent = true;
+        scene.add(gridHelper);
+
+        // Platform Industrial Linear Lapang
+        const genBase = new THREE.Mesh(
+            new THREE.BoxGeometry(24.8, 0.35, 6.4),
+            new THREE.MeshStandardMaterial({ color: 0x0b1220, metalness: 0.65, roughness: 0.35 })
+        );
+        genBase.position.set(-4.6, 0, 0);
+        genBase.receiveShadow = true;
+        scene.add(genBase);
+
+        const genTrim = new THREE.Mesh(
+            new THREE.BoxGeometry(24.9, 0.05, 6.5),
+            new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.45 })
+        );
+        genTrim.position.set(-4.6, 0.18, 0);
+        scene.add(genTrim);
+
+        const houseBase = new THREE.Mesh(
+            new THREE.BoxGeometry(10.6, 0.35, 8.2),
+            new THREE.MeshStandardMaterial({ color: 0x111c2d, metalness: 0.25, roughness: 0.75 })
+        );
+        houseBase.position.set(11.6, 0, 0);
+        houseBase.receiveShadow = true;
+        scene.add(houseBase);
+
+        const outerCasings = [];
+        const stageHighlights = {}; // Cincin/Platform glow saat tahap di-hover/dipilih
+        const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.3 });
+        const chromeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.2 });
+        const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.88, roughness: 0.25 });
+
+        function addStageHighlight(key, x, z, radius, colorHex) {
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(radius - 0.12, radius, 40),
+                new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.0 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(x, 0.21, z);
+            scene.add(ring);
+            stageHighlights[key] = ring;
+        }
+
+        // Helper Membuat Panah Arah Aliran 3D
+        function createArrow3D(pos, rotZ, colorHex) {
+            const arrow = new THREE.Mesh(
+                new THREE.ConeGeometry(0.18, 0.46, 12),
+                new THREE.MeshBasicMaterial({ color: colorHex })
+            );
+            arrow.position.copy(pos);
+            arrow.rotation.z = rotZ;
+            scene.add(arrow);
+            return arrow;
+        }
+
+        // ==========================================
+        // TAHAP 1: HISAP ASAP & KIPAS INDUCER (X = -14.2)
+        // ==========================================
+        addStageHighlight('stage1', -14.2, 0, 2.2, 0xf97316);
+        const intakePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.54, 4.0, 24), darkMetalMat);
+        intakePipe.rotation.z = Math.PI / 2;
+        intakePipe.position.set(-12.6, 1.5, 0);
+        scene.add(intakePipe);
+
+        const funnel = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.4, 28, 1, true), new THREE.MeshStandardMaterial({
+            color: 0x475569, metalness: 0.8, roughness: 0.3, side: THREE.DoubleSide
+        }));
+        funnel.rotation.z = -Math.PI / 2;
+        funnel.position.set(-14.7, 1.5, 0);
+        scene.add(funnel);
+
+        const glowTipMat = new THREE.MeshStandardMaterial({ color: 0xff4500, emissive: 0xff3b00, emissiveIntensity: 2.0 });
+        const intakeRing = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.08, 12, 32), glowTipMat);
+        intakeRing.rotation.y = Math.PI / 2;
+        intakeRing.position.set(-15.4, 1.5, 0);
+        scene.add(intakeRing);
+
+        const inducerFan = new THREE.Group();
+        inducerFan.position.set(-14.4, 1.5, 0);
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.16), chromeMat);
+            blade.position.y = Math.cos(a) * 0.36;
+            blade.position.z = Math.sin(a) * 0.36;
+            blade.rotation.x = a + 0.4;
+            inducerFan.add(blade);
+        }
+        scene.add(inducerFan);
+
+        // Panah Aliran Gas Buang Panas (Merah/Oranye)
+        createArrow3D(new THREE.Vector3(-12.8, 2.35, 0), -Math.PI / 2, 0xff6b00);
+        createArrow3D(new THREE.Vector3(-11.4, 2.35, 0), -Math.PI / 2, 0xff6b00);
+
+        // ==========================================
+        // TAHAP 2: BOILER UAP KOIL GANDA (X = -9.2)
+        // ==========================================
+        addStageHighlight('stage2', -9.2, 0, 2.2, 0xf59e0b);
+        const boilerGlass = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.45, 1.45, 3.3, 32),
+            new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.28, roughness: 0.1, side: THREE.DoubleSide })
+        );
+        boilerGlass.position.set(-9.2, 1.95, 0);
+        boilerGlass.userData.defaultOpacity = 0.28;
+        scene.add(boilerGlass);
+        outerCasings.push(boilerGlass);
+
+        const boilerTop = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.52, 0.26, 32), darkMetalMat);
+        boilerTop.position.set(-9.2, 3.65, 0);
+        scene.add(boilerTop);
+        const boilerBot = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.52, 0.36, 32), darkMetalMat);
+        boilerBot.position.set(-9.2, 0.32, 0);
+        scene.add(boilerBot);
+
+        // Koil Ganda Tembaga
+        for (let r = 0; r < 2; r++) {
+            const rad = r === 0 ? 0.56 : 0.96;
+            const pts = [];
+            for (let i = 0; i <= 100; i++) {
+                const t = i / 100, a = t * Math.PI * 10;
+                pts.push(new THREE.Vector3(-9.2 + Math.cos(a) * rad, 0.7 + t * 2.55, Math.sin(a) * rad));
+            }
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 100, 0.1, 10, false), copperMat));
+        }
+
+        const coldChimney = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.3, 20), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 }));
+        coldChimney.position.set(-10.3, 3.8, -0.78);
+        scene.add(coldChimney);
+
+        // ==========================================
+        // TAHAP 3: PIPA UAP BERTEKANAN (X = -5.8)
+        // ==========================================
+        addStageHighlight('stage3', -5.8, 0, 1.8, 0x38bdf8);
+        const steamCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-9.2, 3.75, 0),
+            new THREE.Vector3(-9.2, 4.65, 0),
+            new THREE.Vector3(-5.8, 4.85, 0),
+            new THREE.Vector3(-2.4, 4.25, 0),
+            new THREE.Vector3(-2.4, 3.1, 0)
+        ]);
+        const steamDuct = new THREE.Mesh(
+            new THREE.TubeGeometry(steamCurve, 48, 0.28, 16, false),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.36, metalness: 0.5 })
+        );
+        steamDuct.userData.defaultOpacity = 0.36;
+        scene.add(steamDuct);
+        outerCasings.push(steamDuct);
+
+        // Valve Merah + Manometer
+        const valveWheel = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.06, 10, 24), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        valveWheel.rotation.x = Math.PI / 2;
+        valveWheel.position.set(-5.8, 5.25, 0);
+        scene.add(valveWheel);
+
+        const manometer = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 20), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+        manometer.rotation.x = Math.PI / 2;
+        manometer.position.set(-7.1, 5.18, 0.1);
+        scene.add(manometer);
+
+        // Panah Aliran Uap Bertekanan (Putih/Biru Muda)
+        createArrow3D(new THREE.Vector3(-5.8, 4.3, 0), -Math.PI / 2, 0xbae6fd);
+        createArrow3D(new THREE.Vector3(-4.0, 4.3, 0), -Math.PI / 2, 0xbae6fd);
+
+        // ==========================================
+        // TAHAP 4: TURBIN MULTI-STAGE & KONDENSOR (X = -2.4)
+        // ==========================================
+        addStageHighlight('stage4', -2.4, -0.4, 2.5, 0x3b82f6);
+        const turbineCasing = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.22, 1.22, 1.7, 32),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, transparent: true, opacity: 0.45, metalness: 0.7 })
+        );
+        turbineCasing.rotation.z = Math.PI / 2;
+        turbineCasing.position.set(-2.4, 2.0, 0);
+        turbineCasing.userData.defaultOpacity = 0.45;
+        scene.add(turbineCasing);
+        outerCasings.push(turbineCasing);
+
+        const rotorGroup = new THREE.Group();
+        rotorGroup.position.set(-2.4, 2.0, 0);
+        const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 2.1, 24), chromeMat);
+        rotorHub.rotation.z = Math.PI / 2;
+        rotorGroup.add(rotorHub);
+        for (let stage = -1; stage <= 1; stage += 2) {
+            for (let i = 0; i < 10; i++) {
+                const a = (i / 10) * Math.PI * 2;
+                const blade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.76, 0.08), chromeMat);
+                blade.position.x = stage * 0.4;
+                blade.position.y = Math.cos(a) * 0.62;
+                blade.position.z = Math.sin(a) * 0.62;
+                blade.rotation.x = a + 0.35;
+                rotorGroup.add(blade);
+            }
+        }
+        scene.add(rotorGroup);
+
+        // Kondensor Mini & Pipa Balik Air (Biru Tua)
+        const condenser = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.65, 1.3), chromeMat);
+        condenser.position.set(-2.4, 1.0, -2.15);
+        scene.add(condenser);
+
+        const returnCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-2.4, 1.0, -1.5),
+            new THREE.Vector3(-4.5, 0.65, -2.2),
+            new THREE.Vector3(-8.2, 0.65, -1.8),
+            new THREE.Vector3(-9.2, 0.75, -0.9)
+        ]);
+        scene.add(new THREE.Mesh(new THREE.TubeGeometry(returnCurve, 36, 0.16, 12, false), new THREE.MeshStandardMaterial({
+            color: 0x1d4ed8, transparent: true, opacity: 0.78
+        })));
+        createArrow3D(new THREE.Vector3(-6.2, 1.0, -2.1), Math.PI / 2, 0x3b82f6);
+
+        // Poros ke Generator
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 2.8, 20), chromeMat);
+        shaft.rotation.z = Math.PI / 2;
+        shaft.position.set(-0.3, 2.0, 0);
+        scene.add(shaft);
+
+        // ==========================================
+        // TAHAP 5: GENERATOR & POWERWALL BATERAI (X = 1.6 & 4.8)
+        // ==========================================
+        addStageHighlight('stage5', 3.2, 0, 2.8, 0x10b981);
+        const genBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.05, 1.05, 2.0, 32),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, transparent: true, opacity: 0.75, metalness: 0.75 })
+        );
+        genBody.rotation.z = Math.PI / 2;
+        genBody.position.set(1.6, 2.0, 0);
+        genBody.userData.defaultOpacity = 0.75;
+        scene.add(genBody);
+        outerCasings.push(genBody);
+
+        for (let i = -2; i <= 2; i++) {
+            const genCoil = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.1, 10, 24), copperMat);
+            genCoil.rotation.y = Math.PI / 2;
+            genCoil.position.set(1.6 + i * 0.28, 2.0, 0);
+            scene.add(genCoil);
+        }
+
+        // Terminal Output Generator
+        const genTerminal = new THREE.Vector3(2.6, 2.0, 0.0);
+
+        // Powerwall Baterai Lithium (5 kWh)
+        const batCabinet = new THREE.Mesh(
+            new THREE.BoxGeometry(1.8, 2.7, 1.15),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.3 })
+        );
+        batCabinet.position.set(4.8, 1.55, 0.2);
+        scene.add(batCabinet);
+
+        const batBars = [];
+        for (let i = 0; i < 5; i++) {
+            const bar = new THREE.Mesh(
+                new THREE.BoxGeometry(1.25, 0.22, 0.08),
+                new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.2 })
+            );
+            bar.position.set(4.8, 0.72 + i * 0.4, 0.78);
+            scene.add(bar);
+            batBars.push(bar);
+        }
+
+        // ==========================================
+        // TAHAP 6: MINIATUR RUMAH TIPE 60 (60 m²) (X = 11.6)
+        // ==========================================
+        addStageHighlight('stage6', 11.6, 0, 5.2, 0xfacc15);
+        const houseGroup = new THREE.Group();
+        houseGroup.position.set(11.6, 0.2, 0);
+
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8, transparent: true, opacity: 0.92 });
+        const innerFloor = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.08, 6.2), new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.5 }));
+        innerFloor.position.set(0, 0.04, 0);
+        innerFloor.receiveShadow = true;
+        houseGroup.add(innerFloor);
+
+        // Dinding belakang & samping
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.8, 3.3, 0.25), wallMat);
+        backWall.position.set(0, 1.65, -3.0);
+        houseGroup.add(backWall);
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.3, 6.2), wallMat);
+        leftWall.position.set(-4.3, 1.65, 0);
+        houseGroup.add(leftWall);
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.3, 6.2), wallMat);
+        rightWall.position.set(4.3, 1.65, 0);
+        houseGroup.add(rightWall);
+
+        // Sekat Kamar (Ruang Tamu | Kamar Tidur | Dapur)
+        const div1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.9, 3.8), wallMat);
+        div1.position.set(-0.7, 1.45, -1.1);
+        houseGroup.add(div1);
+        const div2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.9, 3.8), wallMat);
+        div2.position.set(2.0, 1.45, -1.1);
+        houseGroup.add(div2);
+
+        // Atap Transparan Cutaway agar interior selalu terang terlihat
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, transparent: true, opacity: 0.22, metalness: 0.4, roughness: 0.5 });
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 1.9, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1.05, 1, 0.8);
+        roof.position.set(0, 4.25, 0);
+        roof.userData.defaultOpacity = 0.22;
+        houseGroup.add(roof);
+        outerCasings.push(roof);
+
+        // Panel Distribusi MCB di dinding kiri luar rumah
+        const mcbMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.5 });
+        const mcbBox = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 0.65), mcbMat);
+        mcbBox.position.set(-4.45, 1.6, 0.2);
+        houseGroup.add(mcbBox);
+
+        // --- 9 TITIK LAMPU TERANG + HALO GLOW SPRITE + POINT LIGHT ---
+        const roomLights = [];
+        const roomBulbMats = [];
+        const roomGlowSprites = [];
+        const lampCoordsLocal = [
+            // 6 lampu plafon utama (Ruang Tamu, Kamar, Dapur)
+            [-2.6, 2.95, -1.4], [-2.6, 2.95, 1.2],
+            [0.65, 2.95, -1.4], [0.65, 2.95, 1.2],
+            [3.15, 2.95, -1.4], [3.15, 2.95, 1.2],
+            // Lampu Teras Depan (2 titik)
+            [-2.4, 2.85, 2.95], [1.8, 2.85, 2.95],
+            // Lampu Dapur Ekstra (atas meja)
+            [2.9, 2.55, -0.4]
+        ];
+        lampCoordsLocal.forEach(([lx, ly, lz]) => {
+            const bMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe49e, emissiveIntensity: 4.5 });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 14), bMat);
+            bulb.position.set(lx, ly, lz);
+            houseGroup.add(bulb);
+            roomBulbMats.push(bMat);
+
+            // Halo Glow Sprite buatan (CanvasTexture radial gradient)
+            const spMat = new THREE.SpriteMaterial({
+                map: warmGlowTex,
+                color: 0xffdd88,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const sprite = new THREE.Sprite(spMat);
+            sprite.scale.set(2.1, 2.1, 1);
+            sprite.position.set(lx, ly, lz);
+            houseGroup.add(sprite);
+            roomGlowSprites.push(sprite);
+
+            // PointLight kuat agar interior rumah benar-benar terang & hangat
+            const pLight = new THREE.PointLight(0xffd580, 1.65, 10.5, 1.4);
+            pLight.position.set(lx, ly - 0.15, lz);
+            houseGroup.add(pLight);
+            roomLights.push(pLight);
+        });
+
+        // --- Peralatan Rumah Tangga Interaktif ---
+        // Kulkas (Dapur - kanan belakang)
+        const fridgeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x38bdf8, emissiveIntensity: 0.8 });
+        const fridge = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.95), fridgeMat);
+        fridge.position.set(3.45, 1.05, -2.2);
+        houseGroup.add(fridge);
+
+        // TV LED & WiFi (Ruang Tamu - kiri belakang)
+        const tvScreenMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.2 });
+        const tv = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.95, 0.12), tvScreenMat);
+        tv.position.set(-2.5, 1.45, -2.75);
+        houseGroup.add(tv);
+
+        // AC Kamar ½ PK (Kamar Tengah)
+        const acMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.0 });
+        const acUnit = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.38, 0.34), acMat);
+        acUnit.position.set(0.65, 2.45, -2.7);
+        houseGroup.add(acUnit);
+        const acGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: coolGlowTex, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false
+        }));
+        acGlow.scale.set(1.8, 1.0, 1);
+        acGlow.position.set(0.65, 2.45, -2.4);
+        houseGroup.add(acGlow);
+
+        // Rice Cooker (Dapur)
+        const riceMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 0.0 });
+        const counter = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.78, 1.0), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        counter.position.set(2.9, 0.39, -0.7);
+        houseGroup.add(counter);
+        const riceCooker = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.4, 16), riceMat);
+        riceCooker.position.set(2.9, 0.98, -0.7);
+        houseGroup.add(riceCooker);
+
+        // Pompa Air (Halaman Kanan Depan)
+        const pumpMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.0 });
+        const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.7, 16), pumpMat);
+        pump.rotation.z = Math.PI / 2;
+        pump.position.set(3.55, 0.35, 2.25);
+        houseGroup.add(pump);
+
+        scene.add(houseGroup);
+
+        // ==========================================
+        // JALUR KABEL LISTRIK PRESISI (TubeGeometry + CatmullRomCurve3)
+        // ==========================================
+        const cableBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+        const mcbWorldPos = new THREE.Vector3(11.6 - 4.45, 0.2 + 1.6, 0.2);
+
+        function buildCable(points, colorHex, radius = 0.055) {
+            const curve = new THREE.CatmullRomCurve3(points);
+            const mat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                emissive: colorHex,
+                emissiveIntensity: 0.45,
+                metalness: 0.4,
+                roughness: 0.3
+            });
+            const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, radius, 10, false), mat);
+            scene.add(mesh);
+            return { curve, mesh, mat };
+        }
+
+        // Kabel Utama: Generator -> Powerwall -> Panel MCB
+        const cableGenToBat = buildCable([
+            genTerminal,
+            new THREE.Vector3(3.3, 2.0, 0.1),
+            new THREE.Vector3(3.9, 1.65, 0.2)
+        ], 0xfacc15, 0.085);
+
+        const cableBatToMcb = buildCable([
+            new THREE.Vector3(5.7, 1.55, 0.2),
+            new THREE.Vector3(6.4, 1.55, 0.2),
+            mcbWorldPos
+        ], 0x34d399, 0.085);
+
+        // Kabel Cabang Distribusi Presisi dari Panel MCB ke Setiap Beban Rumah
+        const HX = 11.6, HY = 0.2;
+        const branchCables = {
+            lights: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 2.95, 0.2),
+                new THREE.Vector3(HX - 2.6, HY + 2.95, -1.4),
+                new THREE.Vector3(HX + 0.65, HY + 2.95, -1.4),
+                new THREE.Vector3(HX + 3.15, HY + 2.95, -1.4)
+            ], 0xfde047, 0.045),
+            fridge: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 2.8, -2.5),
+                new THREE.Vector3(HX + 3.45, HY + 2.8, -2.5),
+                new THREE.Vector3(HX + 3.45, HY + 2.05, -2.2)
+            ], 0x38bdf8, 0.04),
+            tv: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 1.45, -2.75),
+                new THREE.Vector3(HX - 2.5, HY + 1.45, -2.75)
+            ], 0x22d3ee, 0.04),
+            ac: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 2.45, -2.7),
+                new THREE.Vector3(HX + 0.65, HY + 2.45, -2.7)
+            ], 0x7dd3fc, 0.04),
+            rice: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 0.9, -0.7),
+                new THREE.Vector3(HX + 2.9, HY + 0.9, -0.7)
+            ], 0xfb923c, 0.04),
+            pump: buildCable([
+                mcbWorldPos,
+                new THREE.Vector3(HX - 4.1, HY + 0.35, 2.25),
+                new THREE.Vector3(HX + 3.55, HY + 0.35, 2.25)
+            ], 0x34d399, 0.04)
+        };
+
+        // ==========================================
+        // PARTIKEL ALIRAN REAL-TIME (PRESISI PADA CURVE)
+        // ==========================================
+        function createParticles(count, radius, color, opacity = 0.9) {
+            const arr = [];
+            const geo = new THREE.SphereGeometry(radius, 8, 8);
+            const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity });
+            for (let i = 0; i < count; i++) {
+                const p = new THREE.Mesh(geo, mat);
+                p.userData = { progress: i / count, offY: (Math.random() - 0.5) * 0.4, offZ: (Math.random() - 0.5) * 0.4 };
+                scene.add(p);
+                arr.push(p);
+            }
+            return arr;
+        }
+        const hotParticles = createParticles(44, 0.11, 0xff5500, 0.9);
+        const coldParticles = createParticles(20, 0.11, 0x94a3b8, 0.38);
+        const steamParticles = createParticles(44, 0.095, 0xe0f2fe, 0.85);
+        const waterParticles = createParticles(22, 0.085, 0x2563eb, 0.85);
+
+        const pulsesGenBat = createParticles(8, 0.11, 0xfde047, 1.0);
+        const pulsesBatMcb = createParticles(8, 0.11, 0x34d399, 1.0);
+        const branchPulses = {
+            lights: createParticles(10, 0.085, 0xfef08a, 1.0),
+            fridge: createParticles(8, 0.08, 0x38bdf8, 1.0),
+            tv: createParticles(6, 0.08, 0x22d3ee, 1.0),
+            ac: createParticles(8, 0.08, 0x7dd3fc, 1.0),
+            rice: createParticles(8, 0.08, 0xfb923c, 1.0),
+            pump: createParticles(8, 0.08, 0x34d399, 1.0)
+        };
+
+        // ==========================================
+        // FLOATING LABELS 2D-TO-3D (HTML OVERLAY)
+        // ==========================================
+        const labelSpecs = [
+            { key: 'stage1', text: '1. HISAP ASAP', pos: new THREE.Vector3(-14.2, 3.25, 0), cls: 'border-orange-500/60 text-orange-200' },
+            { key: 'stage2', text: '2. BOILER UAP', pos: new THREE.Vector3(-9.2, 4.4, 0), cls: 'border-amber-500/60 text-amber-200' },
+            { key: 'stage3', text: '3. PIPA UAP', pos: new THREE.Vector3(-5.8, 5.9, 0), cls: 'border-sky-400/60 text-sky-200' },
+            { key: 'stage4', text: '4. TURBIN & KONDENSOR', pos: new THREE.Vector3(-2.4, 3.9, 0), cls: 'border-blue-400/60 text-blue-200' },
+            { key: 'stage5', text: '5. GENERATOR & BATERAI', pos: new THREE.Vector3(3.2, 3.7, 0.2), cls: 'border-emerald-400/60 text-emerald-200' },
+            { key: 'stage6', text: '6. RUMAH TIPE 60', pos: new THREE.Vector3(11.6, 5.7, 0), cls: 'border-yellow-400/60 text-yellow-200' }
+        ];
+        const labelsContainer = document.getElementById('labels-container');
+        const labelElements = labelSpecs.map(spec => {
+            const el = document.createElement('div');
+            el.className = `label-3d glass-panel px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border ${spec.cls}`;
+            el.textContent = spec.text;
+            el.dataset.key = spec.key;
+            el.onclick = () => focusComponent(spec.key);
+            labelsContainer.appendChild(el);
+            return { el, pos: spec.pos, key: spec.key };
+        });
+
+        function updateProjectedLabels() {
+            if (!showLabels) {
+                labelsContainer.style.display = 'none';
+                return;
+            }
+            labelsContainer.style.display = 'block';
+            const w = window.innerWidth, h = window.innerHeight;
+            labelElements.forEach(item => {
+                const v = item.pos.clone().project(camera);
+                if (v.z > 1) {
+                    item.el.style.opacity = '0';
+                    item.el.style.pointerEvents = 'none';
+                } else {
+                    const x = (v.x * 0.5 + 0.5) * w;
+                    const y = (-v.y * 0.5 + 0.5) * h;
+                    item.el.style.left = x + 'px';
+                    item.el.style.top = y + 'px';
+                    item.el.style.opacity = '1';
+                    item.el.style.pointerEvents = 'auto';
+                    item.el.classList.toggle('active-label', activeHighlight === item.key);
+                }
+            });
+        }
+
+        // ==========================================
+        // LOGIKA SIMULATOR & BEBAN RUMAH
+        // ==========================================
+        const applianceState = { lights: true, fridge: true, tv: true, ac: false, rice: false, pump: false };
+        let currentGenWatt = 0;
+
+        function updateSimulator() {
+            currentTemp = parseInt(document.getElementById('temp-slider').value);
+            currentRpm = parseInt(document.getElementById('rpm-slider').value);
+            currentFlow = parseInt(document.getElementById('flow-slider').value);
+
+            document.getElementById('val-temp').textContent = currentTemp;
+            document.getElementById('val-rpm').textContent = currentRpm;
+            document.getElementById('val-flow').textContent = currentFlow;
+
+            const tempR = (currentTemp - 200) / 450;
+            const rpmR = (currentRpm - 1000) / 5000;
+            const flowR = (currentFlow - 20) / 80;
+            const ratio = Math.min(1, 0.2 + (tempR * 0.45 + rpmR * 0.3 + flowR * 0.25) * 0.8);
+
+            currentGenWatt = Math.round(ratio * 1450);
+
+            applianceState.lights = document.getElementById('chk-lights').checked;
+            applianceState.fridge = document.getElementById('chk-fridge').checked;
+            applianceState.tv = document.getElementById('chk-tv').checked;
+            applianceState.ac = document.getElementById('chk-ac').checked;
+            applianceState.rice = document.getElementById('chk-rice').checked;
+            applianceState.pump = document.getElementById('chk-pump').checked;
+
+            const totalLoad = (applianceState.lights ? 120 : 0) +
+                              (applianceState.fridge ? 150 : 0) +
+                              (applianceState.tv ? 100 : 0) +
+                              (applianceState.ac ? 450 : 0) +
+                              (applianceState.rice ? 350 : 0) +
+                              (applianceState.pump ? 250 : 0);
+
+            const netWatt = currentGenWatt - totalLoad;
+            const ampere = (totalLoad / 220).toFixed(1);
+            const batPercent = Math.min(100, Math.max(15, Math.round(58 + (netWatt / 1450) * 42)));
+            const batteryWh = (batPercent / 100) * 5000;
+            const backupHours = totalLoad > 0 ? (batteryWh / totalLoad).toFixed(1) : '∞';
+
+            isOverload = netWatt < 0;
+            if (isOverload) mcbTripped = true;
+
+            // Update Metrik UI
+            document.getElementById('out-gen').textContent = currentGenWatt + ' W';
+            document.getElementById('out-load').textContent = totalLoad + ' W';
+            const netEl = document.getElementById('out-net');
+            netEl.textContent = (netWatt >= 0 ? '+' : '') + netWatt + ' W';
+            netEl.className = 'text-sm font-bold font-mono ' + (isOverload ? 'text-red-400' : 'text-cyan-400');
+
+            document.getElementById('out-va').textContent = '220V • ' + (mcbTripped ? '0.0' : ampere) + 'A';
+            document.getElementById('out-bat').textContent = batPercent + '%';
+            document.getElementById('bat-progress-bar').style.width = batPercent + '%';
+            document.getElementById('out-backup').textContent = backupHours === '∞' ? 'Standby' : backupHours + ' Jam';
+
+            // Status Badge: NORMAL / BEBAN TINGGI / OVERLOAD
+            const badge = document.getElementById('system-status-badge');
+            const banner = document.getElementById('overload-banner');
+            const card = document.getElementById('dashboard-card');
+            if (mcbTripped) {
+                badge.textContent = 'MCB TRIP';
+                badge.className = 'text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/50';
+                banner.classList.remove('hidden');
+                card.classList.add('overload-pulse');
+            } else if (totalLoad > currentGenWatt * 0.8) {
+                badge.textContent = 'BEBAN TINGGI';
+                badge.className = 'text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/50';
+                banner.classList.add('hidden');
+                card.classList.remove('overload-pulse');
+            } else {
+                badge.textContent = 'NORMAL';
+                badge.className = 'text-[9px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+                banner.classList.add('hidden');
+                card.classList.remove('overload-pulse');
+            }
+
+            // Reaksi 3D Peralatan (Hanya menyala jika ON dan MCB tidak TRIP)
+            const powerOk = !mcbTripped;
+            const lightsOn = powerOk && applianceState.lights;
+            roomBulbMats.forEach(m => m.emissiveIntensity = lightsOn ? 4.8 : 0.0);
+            roomLights.forEach(l => l.intensity = lightsOn ? 1.85 : 0.0);
+            roomGlowSprites.forEach(s => s.material.opacity = lightsOn ? 0.92 : 0.0);
+
+            fridgeMat.emissiveIntensity = (powerOk && applianceState.fridge) ? 0.95 : 0.0;
+            tvScreenMat.emissiveIntensity = (powerOk && applianceState.tv) ? 2.6 : 0.0;
+            acMat.emissiveIntensity = (powerOk && applianceState.ac) ? 1.5 : 0.0;
+            acGlow.material.opacity = (powerOk && applianceState.ac) ? 0.7 : 0.0;
+            riceMat.emissiveIntensity = (powerOk && applianceState.rice) ? 2.0 : 0.0;
+            pumpMat.emissiveIntensity = (powerOk && applianceState.pump) ? 2.0 : 0.0;
+
+            // Update Emissive Kabel Cabang
+            Object.keys(branchCables).forEach(k => {
+                const active = powerOk && applianceState[k];
+                branchCables[k].mat.emissiveIntensity = active ? 0.85 : 0.04;
+                branchCables[k].mat.opacity = active ? 1.0 : 0.35;
+                branchPulses[k].forEach(p => p.visible = active);
+            });
+
+            // Update Kecepatan Turbin & Baterai 3D
+            turbineSpeed = 0.05 + ratio * 0.32;
+            glowTipMat.emissiveIntensity = 0.7 + tempR * 2.5;
+            orangeLight.intensity = 1.2 + tempR * 2.4;
+
+            const activeBars = Math.ceil((batPercent / 100) * 5);
+            batBars.forEach((bar, idx) => {
+                bar.material.emissiveIntensity = idx < activeBars ? 1.6 : 0.05;
+                bar.material.color.setHex(idx < activeBars ? (mcbTripped ? 0xef4444 : 0x34d399) : 0x1e293b);
+            });
+        }
+
+        function resetMCB() {
+            if (isOverload) {
+                // Matikan beban berat otomatis agar aman saat reset
+                document.getElementById('chk-ac').checked = false;
+                document.getElementById('chk-rice').checked = false;
+                document.getElementById('chk-pump').checked = false;
+            }
+            mcbTripped = false;
+            updateSimulator();
+        }
+
+        function toggleDashboard() {
+            isDashboardOpen = !isDashboardOpen;
+            document.getElementById('dashboard-body').style.display = isDashboardOpen ? 'block' : 'none';
+            document.getElementById('dash-chevron').style.transform = isDashboardOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+        }
+
+        function toggleLabels() {
+            showLabels = !showLabels;
+            document.getElementById('labels-label').textContent = showLabels ? 'Label 3D' : 'Sembunyi';
+        }
+
+        function toggleCutaway() {
+            isCutaway = !isCutaway;
+            outerCasings.forEach((mesh) => {
+                mesh.material.transparent = true;
+                mesh.material.opacity = isCutaway ? 0.08 : mesh.userData.defaultOpacity;
+            });
+            document.getElementById('cutaway-label').textContent = isCutaway ? 'Mode Solid' : 'Transparan';
+        }
+
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            document.getElementById('play-icon').setAttribute('data-lucide', isPlaying ? 'pause' : 'play');
+            lucide.createIcons();
+        }
+
+        function toggleAutoTour() {
+            isAutoTour = !isAutoTour;
+            const btn = document.getElementById('btn-tour');
+            const label = document.getElementById('tour-label');
+            if (isAutoTour) {
+                tourIndex = 0;
+                focusComponent(stageOrder[tourIndex], true);
+                label.textContent = 'Stop Tour';
+                btn.classList.add('border-amber-400/70', 'bg-amber-500/20');
+                tourTimer = setInterval(() => {
+                    tourIndex = (tourIndex + 1) % stageOrder.length;
+                    focusComponent(stageOrder[tourIndex], true);
+                }, 4200);
+            } else {
+                clearInterval(tourTimer);
+                label.textContent = 'Auto Tour (1→6)';
+                btn.classList.remove('border-amber-400/70', 'bg-amber-500/20');
+            }
+        }
+
+        function focusComponent(key, fromTour = false) {
+            if (!fromTour && isAutoTour) toggleAutoTour();
+            const info = componentInfo[key];
+            if (!info) return;
+            activeHighlight = key === 'overview' ? null : key;
+
+            document.getElementById('info-badge').textContent = info.badge;
+            document.getElementById('info-title').textContent = info.title;
+            document.getElementById('info-desc').textContent = info.desc;
+
+            document.querySelectorAll('.focus-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.focus === key);
+            });
+
+            Object.keys(stageHighlights).forEach(k => {
+                stageHighlights[k].material.opacity = k === activeHighlight ? 0.85 : 0.0;
+            });
+
+            cameraTransition = {
+                startPos: camera.position.clone(),
+                endPos: info.camPos.clone(),
+                startTarget: controls.target.clone(),
+                endTarget: info.target.clone(),
+                t: 0
+            };
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (cameraTransition) {
+                cameraTransition.t += 0.04;
+                const ease = 1 - Math.pow(1 - Math.min(cameraTransition.t, 1), 3);
+                camera.position.lerpVectors(cameraTransition.startPos, cameraTransition.endPos, ease);
+                controls.target.lerpVectors(cameraTransition.startTarget, cameraTransition.endTarget, ease);
+                if (cameraTransition.t >= 1) cameraTransition = null;
+            }
+
+            // Indikator kedip merah pada MCB saat TRIP
+            if (mcbTripped) {
+                blinkTime += 0.16;
+                const flash = Math.sin(blinkTime) > 0;
+                mcbMat.color.setHex(flash ? 0xef4444 : 0x7f1d1d);
+                mcbMat.emissive.setHex(0xef4444);
+                mcbMat.emissiveIntensity = flash ? 3.0 : 0.3;
+                cableBatToMcb.mat.color.setHex(0xef4444);
+                cableBatToMcb.mat.emissive.setHex(0xef4444);
+            } else {
+                mcbMat.color.setHex(0x10b981);
+                mcbMat.emissive.setHex(0x10b981);
+                mcbMat.emissiveIntensity = 1.5;
+                cableBatToMcb.mat.color.setHex(0x34d399);
+                cableBatToMcb.mat.emissive.setHex(0x34d399);
+            }
+
+            if (isPlaying) {
+                const flowSpeed = 0.003 + ((currentTemp - 200) / 450) * 0.011;
+                const elecSpeed = 0.004 + (currentGenWatt / 1450) * 0.014;
+
+                inducerFan.rotation.x += turbineSpeed * 1.4;
+                rotorGroup.rotation.x -= turbineSpeed;
+
+                hotParticles.forEach(p => {
+                    p.userData.progress = (p.userData.progress + flowSpeed) % 1;
+                    p.position.set(-15.5 + p.userData.progress * 6.0, 1.5 + p.userData.offY, p.userData.offZ);
+                });
+                coldParticles.forEach(p => {
+                    p.userData.progress = (p.userData.progress + flowSpeed * 0.7) % 1;
+                    p.position.set(-10.3 + Math.sin(p.userData.progress * 6) * 0.2, 4.9 + p.userData.progress * 2.2, -0.78 + p.userData.offZ * 0.5);
+                });
+                steamParticles.forEach(p => {
+                    p.userData.progress = (p.userData.progress + flowSpeed * 1.2) % 1;
+                    p.position.copy(steamCurve.getPointAt(p.userData.progress));
+                });
+                waterParticles.forEach(p => {
+                    p.userData.progress = (p.userData.progress + flowSpeed * 0.7) % 1;
+                    p.position.copy(returnCurve.getPointAt(p.userData.progress));
+                });
+
+                // Pulsa listrik presisi mengikuti CatmullRomCurve3 kabel
+                pulsesGenBat.forEach(p => {
+                    p.userData.progress = (p.userData.progress + elecSpeed) % 1;
+                    p.position.copy(cableGenToBat.curve.getPointAt(p.userData.progress));
+                });
+
+                pulsesBatMcb.forEach(p => {
+                    p.visible = !mcbTripped;
+                    if (!mcbTripped) {
+                        p.userData.progress = (p.userData.progress + elecSpeed) % 1;
+                        p.position.copy(cableBatToMcb.curve.getPointAt(p.userData.progress));
+                    }
+                });
+
+                // Pulsa cabang menuju masing-masing alat (berhenti seketika jika OFF atau MCB TRIP)
+                if (!mcbTripped) {
+                    Object.keys(branchCables).forEach(k => {
+                        if (applianceState[k]) {
+                            const curve = branchCables[k].curve;
+                            branchPulses[k].forEach(p => {
+                                p.userData.progress = (p.userData.progress + elecSpeed * 0.9) % 1;
+                                p.position.copy(curve.getPointAt(p.userData.progress));
+                            });
+                        }
+                    });
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+            updateProjectedLabels();
+        }
+
+        window.onload = function () {
+            updateSimulator();
+            animate();
+        };
+    </script>
+</body>
+</html>
+```
